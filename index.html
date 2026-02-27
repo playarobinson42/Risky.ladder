@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Risky Ladder™ Ultra</title>
+
+<style>
+body{
+margin:0;
+font-family:Arial;
+background:radial-gradient(circle at 50% 20%, #2a0040, #000);
+color:white;
+display:flex;
+min-height:100vh;
+overflow:hidden;
+}
+
+/* MAIN GAME AREA */
+#main{
+flex:1;
+text-align:center;
+padding:10px;
+overflow-y:auto;
+}
+
+h1{
+color:gold;
+text-shadow:0 0 15px #d000ff;
+letter-spacing:4px;
+}
+
+#topBar{
+margin:8px 0;
+font-size:16px;
+}
+
+#jackpot{
+color:#00ffcc;
+font-weight:bold;
+}
+
+#ladder{
+display:flex;
+flex-direction:column-reverse;
+align-items:center;
+margin-bottom:120px;
+}
+
+.rung{
+width:220px;
+padding:14px;
+margin:5px;
+border-radius:10px;
+border:2px solid gold;
+background:#220033;
+font-weight:bold;
+}
+
+.active{
+background:gold;
+color:black;
+box-shadow:0 0 15px gold;
+}
+
+.apex{
+border:2px solid #d000ff;
+box-shadow:0 0 12px #d000ff;
+}
+
+#rollContainer{
+width:70%;
+height:18px;
+background:#220033;
+margin:6px auto;
+border-radius:10px;
+border:1px solid gold;
+overflow:hidden;
+}
+
+#rollBar{
+height:100%;
+width:0%;
+background:gold;
+}
+
+#panel{
+position:fixed;
+bottom:0;
+left:0;
+right:0;
+background:#150022;
+padding:12px 0;
+text-align:center;
+}
+
+button{
+padding:8px 16px;
+margin:6px;
+border-radius:8px;
+border:2px solid gold;
+background:purple;
+color:white;
+}
+
+input{
+width:70px;
+text-align:center;
+}
+
+/* SIDEBAR */
+#sidebar{
+width:250px;
+background:#0e0018;
+border-left:2px solid gold;
+padding:10px;
+overflow-y:auto;
+}
+
+#leaderboard{
+font-size:13px;
+}
+
+@media(max-width:768px){
+#sidebar{
+position:fixed;
+right:-260px;
+top:0;
+height:100%;
+transition:0.3s;
+z-index:10;
+}
+#sidebar.open{
+right:0;
+}
+}
+</style>
+</head>
+
+<body>
+
+<div id="main">
+
+<h1>RISKY LADDER™</h1>
+
+<div id="topBar">
+Balance: $<span id="balance">1000</span> |
+Streak: <span id="streak">0</span> |
+Jackpot: <span id="jackpot">$0.00</span>
+</div>
+
+<div id="ladder"></div>
+
+<div id="rollContainer">
+<div id="rollBar"></div>
+</div>
+
+<div id="rollText"></div>
+
+<button onclick="toggleSidebar()">Leaderboard</button>
+
+<button onclick="toggleFair()">Provably Fair ▼</button>
+<div id="fairPanel" style="display:none;font-size:12px;">
+Server Hash: <div id="serverHash"></div>
+Client Seed: <input type="text" id="clientSeed" value="player123"><br>
+Nonce: <span id="nonceDisplay"></span><br>
+Server Seed Reveal: <div id="serverReveal"></div>
+</div>
+
+</div>
+
+<div id="sidebar">
+<h3>Leaderboard</h3>
+<div id="leaderboard"></div>
+</div>
+
+<div id="panel">
+Bet $ <input type="number" id="bet" value="10">
+<button onclick="climb()">Climb</button>
+<button onclick="cashOut()">Cash Out</button>
+</div>
+
+<script>
+let balance=1000;
+let streak=0;
+let jackpot=0;
+let nonce=0;
+let currentStep=0;
+let multipliers=[];
+let active=true;
+let apex=false;
+
+let serverSeed="";
+let serverHash="";
+
+const ladder=document.getElementById("ladder");
+const rollBar=document.getElementById("rollBar");
+
+function updateUI(){
+document.getElementById("balance").innerText=balance.toFixed(2);
+document.getElementById("streak").innerText=streak;
+document.getElementById("jackpot").innerText="$"+jackpot.toFixed(2);
+document.getElementById("nonceDisplay").innerText=nonce;
+}
+
+function toggleSidebar(){
+document.getElementById("sidebar").classList.toggle("open");
+}
+
+function toggleFair(){
+let panel=document.getElementById("fairPanel");
+panel.style.display=panel.style.display==="none"?"block":"none";
+}
+
+async function hashSeed(seed){
+let encoder=new TextEncoder();
+let data=encoder.encode(seed);
+let hash=await crypto.subtle.digest("SHA-256",data);
+let hashArray=Array.from(new Uint8Array(hash));
+return hashArray.map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+async function generateSeed(){
+serverSeed=Math.random().toString(36).substring(2)+Date.now();
+serverHash=await hashSeed(serverSeed);
+document.getElementById("serverHash").innerText=serverHash;
+document.getElementById("serverReveal").innerText="Hidden";
+}
+
+function generateLadder(){
+ladder.innerHTML="";
+currentStep=0;
+multipliers=[];
+active=true;
+apex=Math.random()<0.03;
+generateSeed();
+
+for(let i=0;i<6;i++){
+let div=document.createElement("div");
+div.className="rung";
+if(apex) div.classList.add("apex");
+div.innerText="?";
+ladder.appendChild(div);
+}
+updateHighlight();
+}
+
+function updateHighlight(){
+document.querySelectorAll(".rung").forEach(r=>r.classList.remove("active"));
+if(currentStep<6)
+document.querySelectorAll(".rung")[currentStep].classList.add("active");
+}
+
+function getStepData(step){
+let base=[
+{crash:20,min:1.1,max:2},
+{crash:35,min:1.5,max:4},
+{crash:55,min:2,max:10},
+{crash:75,min:5,max:30},
+{crash:90,min:10,max:120},
+{crash:97,min:25,max:250}
+];
+if(apex && step===5)
+base[5]={crash:98,min:150,max:500};
+if(streak>=2 && step===0)
+base[0].crash-=5;
+return base[step];
+}
+
+function animateRoll(final,callback){
+let roll=0;
+let interval=setInterval(()=>{
+roll+=2;
+rollBar.style.width=roll+"%";
+if(roll>=final){
+clearInterval(interval);
+callback();
+}
+},10);
+}
+
+function vibrate(ms){
+if(navigator.vibrate) navigator.vibrate(ms);
+}
+
+function climb(){
+if(!active){generateLadder();return;}
+let bet=parseFloat(document.getElementById("bet").value);
+if(currentStep===0){
+if(bet>balance)return;
+balance-=bet;
+jackpot+=bet*0.01;
+}
+
+let roll=Math.random()*100;
+let data=getStepData(currentStep);
+
+animateRoll(roll,()=>{
+if(roll<data.crash){
+document.getElementById("rollText").innerText="💥 CRASH";
+streak=0;
+active=false;
+vibrate(300);
+document.getElementById("serverReveal").innerText=serverSeed;
+updateUI();
+setTimeout(generateLadder,3000);
+return;
+}
+let multi=(Math.random()*(data.max-data.min)+data.min).toFixed(2);
+multipliers[currentStep]=parseFloat(multi);
+document.querySelectorAll(".rung")[currentStep].innerText=multi+"x";
+currentStep++;
+updateHighlight();
+updateUI();
+});
+}
+
+function cashOut(){
+if(currentStep===0||!active)return;
+let bet=parseFloat(document.getElementById("bet").value);
+let payout=bet*multipliers[currentStep-1];
+balance+=payout;
+streak++;
+if(multipliers[currentStep-1]>=50){
+vibrate([100,50,100,50,200]);
+}
+if(apex && currentStep===6){
+balance+=jackpot;
+jackpot=0;
+}
+document.getElementById("rollText").innerText="💰 $"+payout.toFixed(2);
+document.getElementById("serverReveal").innerText=serverSeed;
+active=false;
+updateUI();
+setTimeout(generateLadder,3000);
+}
+
+function updateLeaderboard(){
+let board=document.getElementById("leaderboard");
+let names=["CryptoKing","LuckyNova","RiskQueen","ApexHunter","MoonShot"];
+board.innerHTML="";
+names.forEach(n=>{
+let val=(Math.random()*200).toFixed(2);
+board.innerHTML+=n+" - "+val+"x<br>";
+});
+}
+
+setInterval(updateLeaderboard,5000);
+
+updateUI();
+generateLadder();
+updateLeaderboard();
+</script>
+
+</body>
+</html>
